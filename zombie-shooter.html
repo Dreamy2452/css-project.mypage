@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Zombie Survival Shooter</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #0a0a0a;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: #fff;
+        }
+        
+        #gameContainer {
+            position: relative;
+            max-width: 100vw;
+            max-height: 100vh;
+        }
+        
+        #gameCanvas {
+            display: block;
+            background: #1a1a1a;
+            border: 3px solid #ff0000;
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.5);
+        }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        .stat-bar {
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px 15px;
+            margin-bottom: 5px;
+            border: 2px solid #333;
+            border-radius: 5px;
+            font-size: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .health-bar, .xp-bar {
+            height: 20px;
+            background: #333;
+            border: 2px solid #666;
+            border-radius: 3px;
+            overflow: hidden;
+            flex: 1;
+            margin-left: 10px;
+        }
+        
+        .health-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ff6666);
+            transition: width 0.3s;
+        }
+        
+        .xp-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00ff00, #66ff66);
+            transition: width 0.3s;
+        }
+        
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        
+        #overlay.hidden {
+            display: none;
+        }
+        
+        #overlay h1 {
+            font-size: 48px;
+            color: #ff0000;
+            text-shadow: 0 0 20px #ff0000;
+            margin-bottom: 20px;
+        }
+        
+        #overlay p {
+            font-size: 18px;
+            margin: 10px 0;
+            color: #ccc;
+        }
+        
+        #overlay button {
+            background: #ff0000;
+            color: #fff;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            margin: 10px;
+            border-radius: 5px;
+            transition: all 0.3s;
+            pointer-events: all;
+        }
+        
+        #overlay button:hover {
+            background: #cc0000;
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.8);
+        }
+        
+        .upgrade-option {
+            background: rgba(255, 0, 0, 0.2);
+            border: 2px solid #ff0000;
+            padding: 15px 25px;
+            margin: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            pointer-events: all;
+        }
+        
+        .upgrade-option:hover {
+            background: rgba(255, 0, 0, 0.4);
+            transform: scale(1.05);
+        }
+        
+        @media (max-width: 768px) {
+            #overlay h1 {
+                font-size: 32px;
+            }
+            #overlay p {
+                font-size: 14px;
+            }
+            #overlay button {
+                padding: 12px 30px;
+                font-size: 16px;
+            }
+            .stat-bar {
+                font-size: 12px;
+                padding: 8px 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="ui">
+            <div class="stat-bar">
+                <span>❤️ HP:</span>
+                <div class="health-bar">
+                    <div class="health-fill" id="healthFill" style="width: 100%"></div>
+                </div>
+            </div>
+            <div class="stat-bar">
+                <span>⭐ XP:</span>
+                <div class="xp-bar">
+                    <div class="xp-fill" id="xpFill" style="width: 0%"></div>
+                </div>
+                <span id="levelText" style="margin-left: 10px">Lvl 1</span>
+            </div>
+            <div class="stat-bar">
+                <span>🔫 <span id="weaponName">Pistol</span></span>
+                <span id="ammoText">∞</span>
+                <span style="margin-left: 20px">💀 <span id="killCount">0</span></span>
+                <span style="margin-left: 20px">🌊 Wave <span id="waveCount">1</span></span>
+            </div>
+        </div>
+        
+        <div id="overlay">
+            <h1>ZOMBIE SURVIVAL</h1>
+            <p>Use WASD or Arrow Keys to move</p>
+            <p>Aim with Mouse and Click to shoot</p>
+            <p>Touch controls available on mobile</p>
+            <p>Survive the zombie waves!</p>
+            <button id="startBtn">START GAME</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('startBtn');
+        
+        // Responsive canvas sizing
+        function resizeCanvas() {
+            const maxWidth = window.innerWidth - 20;
+            const maxHeight = window.innerHeight - 20;
+            const aspectRatio = 16 / 9;
+            
+            let width = Math.min(maxWidth, 1200);
+            let height = width / aspectRatio;
+            
+            if (height > maxHeight) {
+                height = maxHeight;
+                width = height * aspectRatio;
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+        }
+        
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Game state
+        const game = {
+            running: false,
+            paused: false,
+            player: null,
+            zombies: [],
+            bullets: [],
+            particles: [],
+            pickups: [],
+            wave: 1,
+            zombiesInWave: 0,
+            zombiesKilled: 0,
+            totalKills: 0,
+            score: 0,
+            keys: {},
+            mouse: { x: 0, y: 0, down: false },
+            lastShot: 0,
+            touchControls: { active: false, startX: 0, startY: 0 }
+        };
+        
+        // Player class
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 15;
+                this.speed = 3;
+                this.maxHealth = 100;
+                this.health = 100;
+                this.level = 1;
+                this.xp = 0;
+                this.xpToLevel = 100;
+                this.weapon = {
+                    name: 'Pistol',
+                    damage: 20,
+                    fireRate: 300,
+                    bulletSpeed: 8,
+                    ammo: Infinity,
+                    maxAmmo: Infinity
+                };
+            }
+            
+            update() {
+                let dx = 0, dy = 0;
+                
+                if (game.keys['w'] || game.keys['ArrowUp']) dy -= 1;
+                if (game.keys['s'] || game.keys['ArrowDown']) dy += 1;
+                if (game.keys['a'] || game.keys['ArrowLeft']) dx -= 1;
+                if (game.keys['d'] || game.keys['ArrowRight']) dx += 1;
+                
+                // Touch controls
+                if (game.touchControls.active) {
+                    const touchDx = game.mouse.x - game.touchControls.startX;
+                    const touchDy = game.mouse.y - game.touchControls.startY;
+                    const dist = Math.sqrt(touchDx * touchDx + touchDy * touchDy);
+                    if (dist > 20) {
+                        dx = touchDx / dist;
+                        dy = touchDy / dist;
+                    }
+                }
+                
+                if (dx !== 0 || dy !== 0) {
+                    const mag = Math.sqrt(dx * dx + dy * dy);
+                    dx /= mag;
+                    dy /= mag;
+                    
+                    this.x += dx * this.speed;
+                    this.y += dy * this.speed;
+                    
+                    this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
+                    this.y = Math.max(this.radius, Math.min(canvas.height - this.radius, this.y));
+                }
+            }
+            
+            draw() {
+                // Shadow
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                ctx.beginPath();
+                ctx.arc(this.x + 3, this.y + 3, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Body
+                ctx.fillStyle = '#00ff00';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Aim line
+                const angle = Math.atan2(game.mouse.y - this.y, game.mouse.x - this.x);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x + Math.cos(angle) * 25, this.y + Math.sin(angle) * 25);
+                ctx.stroke();
+            }
+            
+            shoot() {
+                const now = Date.now();
+                if (now - game.lastShot < this.weapon.fireRate) return;
+                if (this.weapon.ammo <= 0) return;
+                
+                game.lastShot = now;
+                if (this.weapon.ammo !== Infinity) this.weapon.ammo--;
+                
+                const angle = Math.atan2(game.mouse.y - this.y, game.mouse.x - this.x);
+                game.bullets.push(new Bullet(
+                    this.x + Math.cos(angle) * 20,
+                    this.y + Math.sin(angle) * 20,
+                    angle,
+                    this.weapon.damage,
+                    this.weapon.bulletSpeed
+                ));
+                
+                // Muzzle flash particles
+                for (let i = 0; i < 5; i++) {
+                    game.particles.push(new Particle(
+                        this.x + Math.cos(angle) * 20,
+                        this.y + Math.sin(angle) * 20,
+                        '#ffff00',
+                        2
+                    ));
+                }
+                
+                updateUI();
+            }
+            
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health <= 0) {
+                    this.health = 0;
+                    gameOver();
+                }
+                updateUI();
+            }
+            
+            gainXP(amount) {
+                this.xp += amount;
+                if (this.xp >= this.xpToLevel) {
+                    this.levelUp();
+                }
+                updateUI();
+            }
+            
+            levelUp() {
+                this.level++;
+                this.xp = 0;
+                this.xpToLevel = Math.floor(this.xpToLevel * 1.5);
+                game.paused = true;
+                showUpgradeScreen();
+            }
+        }
+        
+        // Bullet class
+        class Bullet {
+            constructor(x, y, angle, damage, speed) {
+                this.x = x;
+                this.y = y;
+                this.angle = angle;
+                this.damage = damage;
+                this.speed = speed;
+                this.radius = 4;
+                this.dead = false;
+            }
+            
+            update() {
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed;
+                
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    this.dead = true;
+                }
+            }
+            
+            draw() {
+                ctx.fillStyle = '#ffff00';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+        
+        // Zombie class
+        class Zombie {
+            constructor(x, y, type = 'normal') {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.dead = false;
+                
+                if (type === 'fast') {
+                    this.radius = 12;
+                    this.speed = 1.5;
+                    this.maxHealth = 30;
+                    this.health = 30;
+                    this.damage = 5;
+                    this.color = '#ff6600';
+                    this.xpValue = 15;
+                } else if (type === 'tank') {
+                    this.radius = 20;
+                    this.speed = 0.5;
+                    this.maxHealth = 100;
+                    this.health = 100;
+                    this.damage = 20;
+                    this.color = '#660000';
+                    this.xpValue = 30;
+                } else {
+                    this.radius = 15;
+                    this.speed = 1;
+                    this.maxHealth = 50;
+                    this.health = 50;
+                    this.damage = 10;
+                    this.color = '#ff0000';
+                    this.xpValue = 10;
+                }
+            }
+            
+            update() {
+                const dx = game.player.x - this.x;
+                const dy = game.player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > this.radius + game.player.radius) {
+                    this.x += (dx / dist) * this.speed;
+                    this.y += (dy / dist) * this.speed;
+                } else {
+                    if (Math.random() < 0.02) {
+                        game.player.takeDamage(this.damage);
+                    }
+                }
+            }
+            
+            draw() {
+                // Shadow
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                ctx.beginPath();
+                ctx.arc(this.x + 3, this.y + 3, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Body
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Health bar
+                if (this.health < this.maxHealth) {
+                    const barWidth = this.radius * 2;
+                    const barHeight = 4;
+                    const barX = this.x - barWidth / 2;
+                    const barY = this.y - this.radius - 10;
+                    
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(barX, barY, barWidth, barHeight);
+                    
+                    ctx.fillStyle = '#00ff00';
+                    ctx.fillRect(barX, barY, barWidth * (this.health / this.maxHealth), barHeight);
+                }
+            }
+            
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health <= 0) {
+                    this.dead = true;
+                    game.zombiesKilled++;
+                    game.totalKills++;
+                    game.player.gainXP(this.xpValue);
+                    
+                    // Death particles
+                    for (let i = 0; i < 10; i++) {
+                        game.particles.push(new Particle(this.x, this.y, this.color, 3));
+                    }
+                    
+                    // Chance to drop pickup
+                    if (Math.random() < 0.15) {
+                        game.pickups.push(new Pickup(this.x, this.y));
+                    }
+                }
+            }
+        }
+        
+        // Particle class
+        class Particle {
+            constructor(x, y, color, size) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.color = color;
+                this.size = size;
+                this.life = 1;
+                this.dead = false;
+            }
+            
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.02;
+                if (this.life <= 0) this.dead = true;
+            }
+            
+            draw() {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+        
+        // Pickup class
+        class Pickup {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 10;
+                this.type = Math.random() < 0.7 ? 'health' : 'ammo';
+                this.dead = false;
+                this.pulse = 0;
+            }
+            
+            update() {
+                this.pulse += 0.1;
+                
+                const dx = game.player.x - this.x;
+                const dy = game.player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < this.radius + game.player.radius) {
+                    if (this.type === 'health') {
+                        game.player.health = Math.min(game.player.maxHealth, game.player.health + 30);
+                    } else {
+                        if (game.player.weapon.ammo !== Infinity) {
+                            game.player.weapon.ammo = Math.min(game.player.weapon.maxAmmo, game.player.weapon.ammo + 20);
+                        }
+                    }
+                    this.dead = true;
+                    updateUI();
+                }
+            }
+            
+            draw() {
+                const scale = 1 + Math.sin(this.pulse) * 0.2;
+                ctx.fillStyle = this.type === 'health' ? '#00ff00' : '#ffff00';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * scale, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#000';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(this.type === 'health' ? '❤️' : '📦', this.x, this.y + 4);
+            }
+        }
+        
+        // Spawn zombies
+        function spawnZombie() {
+            const side = Math.floor(Math.random() * 4);
+            let x, y;
+            
+            switch(side) {
+                case 0: x = Math.random() * canvas.width; y = -20; break;
+                case 1: x = canvas.width + 20; y = Math.random() * canvas.height; break;
+                case 2: x = Math.random() * canvas.width; y = canvas.height + 20; break;
+                case 3: x = -20; y = Math.random() * canvas.height; break;
+            }
+            
+            let type = 'normal';
+            const rand = Math.random();
+            if (game.wave > 3 && rand < 0.2) type = 'tank';
+            else if (game.wave > 2 && rand < 0.4) type = 'fast';
+            
+            game.zombies.push(new Zombie(x, y, type));
+        }
+        
+        // Start new wave
+        function startWave() {
+            game.wave++;
+            game.zombiesKilled = 0;
+            game.zombiesInWave = 5 + game.wave * 3;
+            updateUI();
+        }
+        
+        // Update UI
+        function updateUI() {
+            document.getElementById('healthFill').style.width = (game.player.health / game.player.maxHealth * 100) + '%';
+            document.getElementById('xpFill').style.width = (game.player.xp / game.player.xpToLevel * 100) + '%';
+            document.getElementById('levelText').textContent = 'Lvl ' + game.player.level;
+            document.getElementById('weaponName').textContent = game.player.weapon.name;
+            document.getElementById('ammoText').textContent = game.player.weapon.ammo === Infinity ? '∞' : game.player.weapon.ammo;
+            document.getElementById('killCount').textContent = game.totalKills;
+            document.getElementById('waveCount').textContent = game.wave;
+        }
+        
+        // Show upgrade screen
+        function showUpgradeScreen() {
+            overlay.innerHTML = `
+                <h1>LEVEL UP!</h1>
+                <p>Choose an upgrade:</p>
+                <div class="upgrade-option" onclick="applyUpgrade('health')">
+                    <h3>❤️ Max Health +20</h3>
+                    <p>Increase maximum health</p>
+                </div>
+                <div class="upgrade-option" onclick="applyUpgrade('damage')">
+                    <h3>💥 Damage +10</h3>
+                    <p>Deal more damage per shot</p>
+                </div>
+                <div class="upgrade-option" onclick="applyUpgrade('speed')">
+                    <h3>⚡ Speed +0.5</h3>
+                    <p>Move faster</p>
+                </div>
+                <div class="upgrade-option" onclick="applyUpgrade('firerate')">
+                    <h3>🔫 Fire Rate +20%</h3>
+                    <p>Shoot faster</p>
+                </div>
+            `;
+            overlay.classList.remove('hidden');
+        }
+        
+        // Apply upgrade
+        window.applyUpgrade = function(type) {
+            switch(type) {
+                case 'health':
+                    game.player.maxHealth += 20;
+                    game.player.health = game.player.maxHealth;
+                    break;
+                case 'damage':
+                    game.player.weapon.damage += 10;
+                    break;
+                case 'speed':
+                    game.player.speed += 0.5;
+                    break;
+                case 'firerate':
+                    game.player.weapon.fireRate *= 0.8;
+                    break;
+            }
+            overlay.classList.add('hidden');
+            game.paused = false;
+            updateUI();
+        };
+        
+        // Game over
+        function gameOver() {
+            game.running = false;
+            overlay.innerHTML = `
+                <h1>GAME OVER</h1>
+                <p>Wave Reached: ${game.wave}</p>
+                <p>Total Kills: ${game.totalKills}</p>
+                <p>Level: ${game.player.level}</p>
+                <button onclick="location.reload()">PLAY AGAIN</button>
+            `;
+            overlay.classList.remove('hidden');
+        }
+        
+        // Input handlers
+        window.addEventListener('keydown', e => {
+            game.keys[e.key] = true;
+        });
+        
+        window.addEventListener('keyup', e => {
+            game.keys[e.key] = false;
+        });
+        
+        canvas.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+            game.mouse.x = e.clientX - rect.left;
+            game.mouse.y = e.clientY - rect.top;
+        });
+        
+        canvas.addEventListener('mousedown', e => {
+            game.mouse.down = true;
+        });
+        
+        canvas.addEventListener('mouseup', e => {
+            game.mouse.down = false;
+        });
+        
+        // Touch controls
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            game.mouse.x = touch.clientX - rect.left;
+            game.mouse.y = touch.clientY - rect.top;
+            game.touchControls.active = true;
+            game.touchControls.startX = game.mouse.x;
+            game.touchControls.startY = game.mouse.y;
+            game.mouse.down = true;
+        });
+        
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touch = e.touches[0];
+            game.mouse.x = touch.clientX - rect.left;
+            game.mouse.y = touch.clientY - rect.top;
+        });
+        
+        canvas.addEventListener('touchend', e => {
+            e.preventDefault();
+            game.touchControls.active = false;
+            game.mouse.down = false;
+        });
+        
+        // Start game
+        startBtn.addEventListener('click', () => {
+            overlay.classList.add('hidden');
+            game.running = true;
+            game.player = new Player(canvas.width / 2, canvas.height / 2);
+            game.zombiesInWave = 5;
+            updateUI();
+            gameLoop();
+        });
+        
+        // Game loop
+        let lastSpawn = 0;
+        function gameLoop() {
+            if (!game.running) return;
+            
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            if (!game.paused) {
+                // Spawn zombies
+                const now = Date.now();
+                if (game.zombies.length < game.zombiesInWave && now - lastSpawn > 1000) {
+                    spawnZombie();
+                    lastSpawn = now;
+                }
+                
+                // Check wave completion
+                if (game.zombiesKilled >= game.zombiesInWave && game.zombies.length === 0) {
+                    startWave();
+                }
+                
+                // Update
+                game.player.update();
+                
+                if (game.mouse.down) {
+                    game.player.shoot();
+                }
+                
+                game.zombies.forEach(z => z.update());
+                game.bullets.forEach(b => b.update());
+                game.particles.forEach(p => p.update());
+                game.pickups.forEach(p => p.update());
+                
+                // Collision detection
+                game.bullets.forEach(bullet => {
+                    game.zombies.forEach(zombie => {
+                        if (!bullet.dead && !zombie.dead) {
+                            const dx = bullet.x - zombie.x;
+                            const dy = bullet.y - zombie.y;
+                            const dist = Math.sqrt(dx * dx + dy * dy);
+                            
+                            if (dist < bullet.radius + zombie.radius) {
+                                zombie.takeDamage(bullet.damage);
+                                bullet.dead = true;
+                            }
+                        }
+                    });
+                });
+                
+                // Remove dead entities
+                game.zombies = game.zombies.filter(z => !z.dead);
+                game.bullets = game.bullets.filter(b => !b.dead);
+                game.particles = game.particles.filter(p => !p.dead);
+                game.pickups = game.pickups.filter(p => !p.dead);
+            }
+            
+            // Draw
+            game.pickups.forEach(p => p.draw());
+            game.zombies.forEach(z => z.draw());
+            game.bullets.forEach(b => b.draw());
+            game.player.draw();
+            game.particles.forEach(p => p.draw());
+            
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
